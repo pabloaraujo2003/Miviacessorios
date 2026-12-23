@@ -12,6 +12,7 @@ import { InstagramSection } from '../components/InstagramSection';
 import { BatchStoryPublisher } from '../components/BatchStoryPublisher';
 import { BatchShareSheet } from '../components/BatchShareSheet';
 import { DraftQueue } from '../components/DraftQueue';
+import { PromoPostBuilder } from '../components/PromoPostBuilder';
 import type { DraftCompletion } from '../components/DraftQueue';
 import { fetchInstagramStatus } from '../lib/instagram';
 import type { InstagramStatus } from '../lib/instagram';
@@ -80,11 +81,12 @@ const LABEL_CLASS = 'block font-label text-[0.6rem] uppercase tracking-[0.25em] 
 const categoryLabelOf = (id: string): string => CATEGORIES.find(c => c.id === id)?.label ?? id;
 
 // Painel dividido em abas (usado pelo celular): a aba fica na URL (?aba=) para o voltar funcionar.
-type AdminTab = 'catalogo' | 'nova' | 'completar' | 'pedidos' | 'loja';
+type AdminTab = 'catalogo' | 'nova' | 'completar' | 'divulgar' | 'pedidos' | 'loja';
 const ADMIN_TABS: { id: AdminTab; label: string }[] = [
   { id: 'catalogo', label: 'Catálogo' },
   { id: 'nova', label: 'Nova peça' },
   { id: 'completar', label: 'A completar' },
+  { id: 'divulgar', label: 'Divulgar' },
   { id: 'pedidos', label: 'Pedidos' },
   { id: 'loja', label: 'Loja' },
 ];
@@ -1062,6 +1064,18 @@ export const Admin: React.FC = () => {
               )}
             </div>
             <DraftQueue drafts={draftProducts} onPublish={publishDraft} onDelete={id => void deleteProduct(id)} />
+          </section>
+        )}
+
+        {tab === 'divulgar' && (
+          <section className="animate-fade-up mx-auto max-w-xl">
+            <div className="mb-6 border-b hairline pb-3">
+              <h2 className="font-headline italic text-xl">Post da loja</h2>
+              <p className="mt-2 font-body text-sm font-light text-on-surface-variant">
+                Monte um post com até 4 peças e o endereço do site para divulgar no Instagram e no WhatsApp.
+              </p>
+            </div>
+            <PromoPostBuilder products={publishedProducts} instagramConnected={Boolean(instagramStatus?.connected)} />
           </section>
         )}
 

@@ -5,13 +5,14 @@ import { activeSeasonalTheme } from './campaign';
 
 export type ShareArtFormat = 'story' | 'feed';
 
-const FORMAT_SIZES: Record<ShareArtFormat, { width: number; height: number }> = {
+// Helpers de desenho exportados também para a arte de divulgação da loja (promoArt.ts).
+export const FORMAT_SIZES: Record<ShareArtFormat, { width: number; height: number }> = {
   story: { width: 1080, height: 1920 },
   feed: { width: 1080, height: 1350 },
 };
 
 // Mesma paleta do tailwind.config (surface-bright, on-surface, outline...).
-const COLORS = {
+export const COLORS = {
   background: '#f8f9fa',
   text: '#2b3437',
   muted: '#586064',
@@ -21,14 +22,14 @@ const COLORS = {
   photoFallback: '#eaeff1',
 };
 
-const SERIF = '"Noto Serif", Georgia, serif';
-const SANS = 'Inter, system-ui, sans-serif';
+export const SERIF = '"Noto Serif", Georgia, serif';
+export const SANS = 'Inter, system-ui, sans-serif';
 
-const MARGIN = 90;
+export const MARGIN = 90;
 // Produtos com muitas opções ficam ilegíveis na arte; o resto vai só na legenda.
 const MAX_BUNDLE_LINES: Record<ShareArtFormat, number> = { story: 5, feed: 3 };
 
-const ensureFontsLoaded = async (): Promise<void> => {
+export const ensureFontsLoaded = async (): Promise<void> => {
   await Promise.all([
     document.fonts.load(`300 64px ${SERIF}`),
     document.fonts.load(`italic 400 40px ${SERIF}`),
@@ -42,7 +43,7 @@ const ensureFontsLoaded = async (): Promise<void> => {
  * redimensionada). Em dev usa a URL original — o bucket público do Supabase
  * responde com CORS liberado, o que mantém o canvas exportável.
  */
-const loadImage = (url: string): Promise<HTMLImageElement> => new Promise((resolve, reject) => {
+export const loadImage = (url: string): Promise<HTMLImageElement> => new Promise((resolve, reject) => {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.decoding = 'async';
@@ -51,14 +52,14 @@ const loadImage = (url: string): Promise<HTMLImageElement> => new Promise((resol
   img.src = optimizedImageUrl(url, 1080, 90);
 });
 
-const setSpacing = (ctx: CanvasRenderingContext2D, px: number): void => {
+export const setSpacing = (ctx: CanvasRenderingContext2D, px: number): void => {
   // letterSpacing ainda não existe em todos os navegadores; sem ele o texto só fica sem espaçamento.
   if ('letterSpacing' in ctx) {
     ctx.letterSpacing = `${px}px`;
   }
 };
 
-const wrapText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] => {
+export const wrapText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] => {
   const words = text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let current = '';
@@ -95,7 +96,7 @@ const truncateToWidth = (ctx: CanvasRenderingContext2D, text: string, maxWidth: 
 };
 
 /** Desenha a imagem cobrindo o retângulo (equivalente a object-fit: cover). */
-const drawCover = (ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void => {
+export const drawCover = (ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void => {
   const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
   const sw = w / scale;
   const sh = h / scale;
@@ -104,10 +105,10 @@ const drawCover = (ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: numb
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 };
 
-const siteHost = (): string => window.location.host.replace(/^www\./, '');
+export const siteHost = (): string => window.location.host.replace(/^www\./, '');
 
 /** Preço já com o desconto do produto aplicado, no mesmo formato da vitrine. */
-const finalPriceOf = (price: string, discountPercent?: number | null): string => (
+export const finalPriceOf = (price: string, discountPercent?: number | null): string => (
   hasDiscount(discountPercent) ? formatPrice(getDiscountedValue(price, discountPercent)) : price
 );
 
