@@ -7,9 +7,10 @@ import type { Order } from '../lib/orders';
 import { compressImage, optimizedImageUrl, dominantColorOf } from '../lib/images';
 import { Header } from '../components/Header';
 import { BottomNavBar } from '../components/BottomNavBar';
+import { ShareArtSheet } from '../components/ShareArtSheet';
 import type { Product } from '../data/mockData';
 import { CATEGORIES } from '../data/mockData';
-import { Trash2, Edit2, UploadCloud, Plus, Minus, LogOut, PackageSearch } from 'lucide-react';
+import { Trash2, Edit2, UploadCloud, Plus, Minus, LogOut, PackageSearch, Share2 } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/authContextValue';
 import { PriceTag } from '../components/PriceTag';
@@ -114,6 +115,8 @@ export const Admin: React.FC = () => {
   const [heroImageUrl, setHeroImageUrl] = useState('');
   const [uploadingHero, setUploadingHero] = useState(false);
   const [status, setStatus] = useState<StatusMessage | null>(null);
+  const [sharingProduct, setSharingProduct] = useState<Product | null>(null);
+  const closeShareSheet = useCallback(() => setSharingProduct(null), []);
 
   const showStatus = useCallback((text: string, kind: StatusMessage['kind'] = 'success') => {
     if (!isMountedRef.current) return;
@@ -814,6 +817,9 @@ export const Admin: React.FC = () => {
 
                     <div className="flex shrink-0 flex-col items-end justify-between gap-2">
                       <div className="flex gap-1">
+                        <button type="button" aria-label={`Divulgar ${p.name} no Instagram`} onClick={() => setSharingProduct(p)} disabled={!p.imageUrl} className="interactive-icon h-10 w-10 rounded-full text-on-surface-variant active:bg-primary/10 active:text-primary disabled:opacity-30">
+                          <Share2 className="h-4 w-4" />
+                        </button>
                         <button type="button" aria-label={`Editar ${p.name}`} onClick={() => startEdit(p)} className="interactive-icon h-10 w-10 rounded-full text-on-surface-variant active:bg-primary/10 active:text-primary">
                           <Edit2 className="h-4 w-4" />
                         </button>
@@ -858,6 +864,10 @@ export const Admin: React.FC = () => {
       </main>
 
       <BottomNavBar />
+
+      {sharingProduct && (
+        <ShareArtSheet product={sharingProduct} categoryLabel={categoryLabelOf(sharingProduct.category)} onClose={closeShareSheet} />
+      )}
     </div>
   );
 };
