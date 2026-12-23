@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS public.products (
     "bundledProducts" JSONB DEFAULT '[]',
     -- NULL = estoque não controlado (sempre vendável); número = quantidade disponível
     stock INTEGER CHECK (stock IS NULL OR stock >= 0),
+    -- Rascunho (upload em lote, ainda sem nome/preço): fica fora da loja até ser publicado
+    "isDraft" BOOLEAN NOT NULL DEFAULT false,
     -- Data de cadastro; o catálogo é exibido do mais recente para o mais antigo
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
@@ -22,6 +24,7 @@ ALTER TABLE public.products ADD COLUMN IF NOT EXISTS stock INTEGER CHECK (stock 
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS "dominantColor" TEXT;
 -- Desconto percentual (0-99). NULL = sem desconto
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS "discountPercent" NUMERIC(5,2) DEFAULT NULL;
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS "isDraft" BOOLEAN NOT NULL DEFAULT false;
 -- Data de cadastro (ordenação por mais recente). Produtos já existentes recebem
 -- datas escalonadas seguindo a ordem física atual, para não empatarem todos.
 DO $$
@@ -109,13 +112,13 @@ ON CONFLICT (id) DO NOTHING;
 -- UPDATE public.profiles SET role = 'admin'
 --  WHERE id = (SELECT id FROM auth.users WHERE email = 'email-da-dona@exemplo.com');
 
--- 2. RLS: leitura pública (loja), escrita apenas para admin
+-- 2. RLS: leitura pública (loja, sem rascunhos), escrita apenas para admin
 ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Leitura publica de produtos" ON public.products;
 CREATE POLICY "Leitura publica de produtos"
   ON public.products FOR SELECT
-  USING (true);
+  USING (NOT "isDraft" OR public.is_admin());
 
 DROP POLICY IF EXISTS "Escrita autenticada de produtos" ON public.products;
 DROP POLICY IF EXISTS "Escrita admin de produtos" ON public.products;

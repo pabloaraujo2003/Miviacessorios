@@ -25,6 +25,7 @@ interface ProductRecord {
   isBundle?: unknown;
   bundledProducts?: unknown;
   stock?: unknown;
+  isDraft?: unknown;
 }
 
 const toString = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -70,8 +71,10 @@ export const mapProductRecord = (record: unknown): Product | null => {
   const category = toString(productRecord.category);
   const price = toString(productRecord.price);
   const imageUrl = toString(productRecord.imageUrl);
+  // Rascunho ainda não tem nome; só o admin recebe rascunhos (RLS).
+  const isDraft = productRecord.isDraft === true;
 
-  if (!id || !name || !category || !price || !imageUrl) {
+  if (!id || (!name && !isDraft) || !category || !price || !imageUrl) {
     return null;
   }
 
@@ -88,6 +91,7 @@ export const mapProductRecord = (record: unknown): Product | null => {
     stock: typeof productRecord.stock === 'number' && productRecord.stock >= 0
       ? Math.floor(productRecord.stock)
       : null,
+    isDraft,
     isBundle: Boolean(productRecord.isBundle),
     bundledProducts: toBundledProducts(productRecord.bundledProducts),
   };

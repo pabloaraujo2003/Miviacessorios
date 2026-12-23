@@ -11,12 +11,14 @@ import { ShareArtSheet } from '../components/ShareArtSheet';
 import { InstagramSection } from '../components/InstagramSection';
 import { BatchStoryPublisher } from '../components/BatchStoryPublisher';
 import { BatchShareSheet } from '../components/BatchShareSheet';
+import { DraftQueue } from '../components/DraftQueue';
+import type { DraftCompletion } from '../components/DraftQueue';
 import { fetchInstagramStatus } from '../lib/instagram';
 import type { InstagramStatus } from '../lib/instagram';
 import type { Product } from '../data/mockData';
 import { CATEGORIES } from '../data/mockData';
-import { Trash2, Edit2, UploadCloud, Plus, Minus, LogOut, PackageSearch, Share2, Square, SquareCheck, Send } from 'lucide-react';
-import { Navigate } from 'react-router-dom';
+import { Trash2, Edit2, UploadCloud, Plus, Minus, LogOut, PackageSearch, Share2, Square, SquareCheck, Send, Images } from 'lucide-react';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/authContextValue';
 import { PriceTag } from '../components/PriceTag';
 import { displayPriceOf, hasDiscount } from '../lib/pricing';
@@ -77,6 +79,19 @@ const LABEL_CLASS = 'block font-label text-[0.6rem] uppercase tracking-[0.25em] 
 
 const categoryLabelOf = (id: string): string => CATEGORIES.find(c => c.id === id)?.label ?? id;
 
+// Painel dividido em abas (usado pelo celular): a aba fica na URL (?aba=) para o voltar funcionar.
+type AdminTab = 'catalogo' | 'nova' | 'completar' | 'pedidos' | 'loja';
+const ADMIN_TABS: { id: AdminTab; label: string }[] = [
+  { id: 'catalogo', label: 'Catálogo' },
+  { id: 'nova', label: 'Nova peça' },
+  { id: 'completar', label: 'A completar' },
+  { id: 'pedidos', label: 'Pedidos' },
+  { id: 'loja', label: 'Loja' },
+];
+const isAdminTab = (value: string | null): value is AdminTab => ADMIN_TABS.some(tab => tab.id === value);
+
+const BULK_CATEGORIES = CATEGORIES.filter(c => ['rings', 'earrings', 'necklaces', 'bracelets'].includes(c.id));
+
 const FEATURE_OPTIONS = ['Prata 925', 'Banhado a Ródio', 'Banhado a Ouro', 'Esculpido', 'Polido', 'Geométrico'];
 
 const PRODUCT_IMAGES_BUCKET_PREFIX = '/storage/v1/object/public/product-images/';
@@ -99,11 +114,18 @@ const withCurrencyPrefix = (value: string): string => `R$ ${value.replace(/R\$\s
 
 export const Admin: React.FC = () => {
   const isMountedRef = useRef(true);
-  const formSectionRef = useRef<HTMLElement | null>(null);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Acesso: só role = 'admin' (verificado no banco pelo RLS; aqui é só a guarda de UI)
   const { isAdmin, isAuthReady, signOut } = useAuth();
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('aba');
+  const tab: AdminTab = isAdminTab(tabParam) ? tabParam : 'catalogo';
+  const goToTab = useCallback((next: AdminTab) => {
+    setSearchParams(next === 'catalogo' ? {} : { aba: next });
+    window.scrollTo({ top: 0 });
+  }, [setSearchParams]);
 
   // DB State
   const [products, setProducts] = useState<Product[]>([]);
@@ -121,6 +143,8 @@ export const Admin: React.FC = () => {
   const [uploadingHero, setUploadingHero] = useState(false);
   const [status, setStatus] = useState<StatusMessage | null>(null);
   const [sharingProduct, setSharingProduct] = useState<Product | null>(null);
+  const [bulkCategory, setBulkCategory] = useState('rings');
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number; failed: number } | null>(null);
   const closeShareSheet = useCallback(() => setSharingProduct(null), []);
   const [instagramStatus, setInstagramStatus] = useState<InstagramStatus | null>(null);
   const [instagramStatusError, setInstagramStatusError] = useState('');
@@ -401,7 +425,7 @@ export const Admin: React.FC = () => {
       isBundle: product.isBundle || false
     });
     setBundledItems(product.bundledProducts?.map(p => ({ id: p.id, name: p.name, price: p.price })) ?? []);
-    formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    goToTab('nova');
   };
 
   const resetForm = (): void => {
@@ -460,9 +484,11 @@ export const Admin: React.FC = () => {
       return;
     }
 
+    const wasEditing = isEditing;
     resetForm();
     void fetchProducts();
     showStatus('Peça salva no catálogo');
+    if (wasEditing) goToTab('catalogo');
   };
 
   const deleteProduct = async (id: string): Promise<void> => {
@@ -496,6 +522,81 @@ export const Admin: React.FC = () => {
     }
   };
 
+  /**
+   * Upload em lote: cada foto vira um rascunho (fora da loja) com a categoria
+   * escolhida. Nome, preço e quantidade são completados depois em "A completar".
+   */
+  const handleBulkUpload = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0 || !hasSupabaseKeys) return;
+
+    let done = 0;
+    let failed = 0;
+    setBulkProgress({ done, total: files.length, failed });
+
+    // Uma por vez: compressão em canvas de várias fotos em paralelo trava celular.
+    for (const file of files) {
+      try {
+        const [compressed, dominantColor] = await Promise.all([
+          compressImage(file, { maxDimension: 1600 }),
+          dominantColorOf(file),
+        ]);
+        const fileExt = compressed.type === 'image/webp' ? 'webp' : file.name.split('.').pop();
+        const filePath = `mivie/${crypto.randomUUID()}.${fileExt}`;
+        const { error: uploadError } = await supabase.storage
+          .from('product-images')
+          .upload(filePath, compressed, { contentType: compressed.type, cacheControl: '31536000' });
+        if (uploadError) throw uploadError;
+
+        const { data } = supabase.storage.from('product-images').getPublicUrl(filePath);
+        const { error: insertError } = await supabase.from('products').insert([{
+          name: '',
+          category: bulkCategory,
+          price: 'R$ ',
+          imageUrl: data.publicUrl,
+          dominantColor: dominantColor ?? '',
+          features: [],
+          stock: null,
+          isDraft: true,
+        }]);
+        if (insertError) throw insertError;
+        done++;
+      } catch (error) {
+        console.error('Falha no upload em lote:', file.name, error);
+        failed++;
+      }
+      if (isMountedRef.current) setBulkProgress({ done, total: files.length, failed });
+    }
+
+    if (!isMountedRef.current) return;
+    setBulkProgress(null);
+    await fetchProducts();
+    if (failed > 0) {
+      showStatus(`${done} enviadas, ${failed} com erro`, 'error');
+    } else {
+      showStatus(`${done} ${done === 1 ? 'foto enviada' : 'fotos enviadas'}`);
+    }
+    if (done > 0) goToTab('completar');
+  };
+
+  const publishDraft = async (id: string, completion: DraftCompletion): Promise<boolean> => {
+    const { error } = await supabase
+      .from('products')
+      .update({ ...completion, isDraft: false })
+      .eq('id', id);
+    if (error) {
+      console.error('Erro ao publicar rascunho:', error);
+      showStatus(`Erro ao publicar: ${error.message}`, 'error');
+      return false;
+    }
+    if (isMountedRef.current) {
+      setProducts(prev => prev.map(p => (p.id === id ? { ...p, ...completion, isDraft: false } : p)));
+      showStatus('Peça publicada na loja');
+    }
+    return true;
+  };
+
   const adjustStock = async (product: Product, delta: number): Promise<void> => {
     if (product.stock == null || !hasSupabaseKeys) return;
     const previousStock = product.stock;
@@ -510,6 +611,14 @@ export const Admin: React.FC = () => {
       setProducts(prev => prev.map(p => (p.id === product.id ? { ...p, stock: previousStock } : p)));
       showStatus('Erro ao atualizar estoque', 'error');
     }
+  };
+
+  const publishedProducts = products.filter(p => !p.isDraft);
+  const draftProducts = products.filter(p => p.isDraft);
+  const tabCounts: Partial<Record<AdminTab, number>> = {
+    catalogo: publishedProducts.length,
+    completar: draftProducts.length,
+    pedidos: orders.length,
   };
 
   if (!isAuthReady) {
@@ -561,115 +670,211 @@ export const Admin: React.FC = () => {
           </button>
         </div>
 
-        {/* Seção 01 — Banner Hero */}
-        <section className="animate-fade-up mb-14" style={{ animationDelay: '80ms' }}>
-          <div className="mb-6 flex items-baseline gap-2">
-            <span className="font-body text-[0.6rem] tabular-nums text-primary">01</span>
-            <span aria-hidden="true" className="h-px w-6 self-center bg-outline-variant/60" />
-            <h2 className="font-headline italic text-xl">Banner da Página Inicial</h2>
+        <nav
+          aria-label="Seções do painel"
+          className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-30 -mx-4 mb-8 overflow-x-auto border-b hairline bg-background/90 px-4 backdrop-blur-md md:top-20 md:mx-0 md:px-0"
+        >
+          <div className="flex min-w-max gap-1 py-2">
+            {ADMIN_TABS.map(item => {
+              const count = tabCounts[item.id];
+              const isActive = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => goToTab(item.id)}
+                  className={`flex h-10 items-center gap-1.5 rounded-full px-4 font-label text-[0.6rem] uppercase tracking-[0.2em] transition-colors ${
+                    isActive ? 'bg-on-surface text-surface-bright' : 'text-on-surface-variant active:bg-surface-container'
+                  }`}
+                >
+                  {item.label}
+                  {count != null && count > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 font-body text-[0.6rem] tabular-nums tracking-normal ${
+                        item.id === 'completar'
+                          ? 'bg-error text-white'
+                          : isActive ? 'bg-surface-bright/20' : 'bg-surface-container'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-          <div className="flex flex-col gap-6 md:flex-row md:items-start">
-            <div className="relative aspect-[21/9] w-full overflow-hidden bg-surface-variant md:w-1/2">
-              {heroImageUrl && (
-                <img src={heroImageUrl} className="h-full w-full object-cover" alt="Banner atual da página inicial" />
-              )}
-              {uploadingHero && (
-                <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                  <span className="animate-pulse font-label text-[0.65rem] uppercase tracking-[0.3em] text-white">Atualizando</span>
-                </div>
-              )}
-              <div aria-hidden="true" className="pointer-events-none absolute inset-2 border border-white/25" />
-            </div>
-            <div className="flex-1 space-y-4">
-              <p className="font-body text-sm font-light text-on-surface-variant">
-                Esta imagem aparece no topo da loja. Prefira fotos horizontais, claras e com o centro limpo — o título fica sobre ela.
-              </p>
-              <label className="interactive-surface inline-flex w-full cursor-pointer items-center justify-center gap-2 bg-primary px-6 py-4 font-label text-xs uppercase tracking-[0.2em] text-on-primary active:bg-primary-dim sm:w-auto">
-                <UploadCloud className="h-4 w-4" />
-                {uploadingHero ? 'Enviando...' : 'Trocar Foto do Hero'}
-                <input type="file" className="hidden" accept="image/*" onChange={handleHeroUpload} disabled={uploadingHero} aria-label="Enviar foto do hero" />
-              </label>
-            </div>
-          </div>
-        </section>
+        </nav>
 
-        {/* Seção 02 — Pedidos recebidos pelo WhatsApp */}
-        <section className="animate-fade-up mb-14" style={{ animationDelay: '120ms' }}>
-          <div className="mb-6 flex items-baseline justify-between border-b hairline pb-3">
-            <div className="flex items-baseline gap-2">
-              <span className="font-body text-[0.6rem] tabular-nums text-primary">02</span>
-              <span aria-hidden="true" className="h-px w-6 self-center bg-outline-variant/60" />
-              <h2 className="font-headline italic text-xl">Pedidos</h2>
+        {tab === 'catalogo' && (
+          <>
+          {/* Seção 05 — Catálogo */}
+          <section className="animate-fade-up" style={{ animationDelay: '240ms' }}>
+            <div className="mb-6 flex items-baseline justify-between border-b hairline pb-3">
+              <div className="flex items-baseline gap-2">
+                <h2 className="font-headline italic text-xl">Catálogo</h2>
+              </div>
+              <div className="flex items-baseline gap-4">
+                {!loading && publishedProducts.length > 0 && (
+                  <span className="font-label text-[0.6rem] uppercase tracking-[0.25em] text-on-surface-variant">
+                    {publishedProducts.length} {publishedProducts.length === 1 ? 'peça' : 'peças'}
+                  </span>
+                )}
+                {publishedProducts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => (isSelecting ? stopSelecting() : setIsSelecting(true))}
+                    className="font-label text-[0.6rem] uppercase tracking-[0.2em] text-primary"
+                  >
+                    {isSelecting ? 'Cancelar' : 'Selecionar'}
+                  </button>
+                )}
+              </div>
             </div>
-            {!loadingOrders && orders.length > 0 && (
-              <span className="font-label text-[0.6rem] uppercase tracking-[0.25em] text-on-surface-variant">
-                {orders.length} {orders.length === 1 ? 'pedido' : 'pedidos'}
-              </span>
+
+            {loading ? (
+              <p className="animate-pulse py-10 text-center font-label text-[0.65rem] uppercase tracking-[0.3em] text-on-surface-variant">
+                Carregando catálogo
+              </p>
+            ) : publishedProducts.length === 0 ? (
+              <div className="border-y hairline py-16 text-center">
+                <p className="font-headline italic text-lg text-on-surface-variant">Nenhuma peça no catálogo</p>
+                <p className="mt-3 font-label text-[0.6rem] uppercase tracking-[0.25em] text-outline">Cadastre a primeira jóia no formulário</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-outline-variant/30">
+                {publishedProducts.map(p => {
+                  const selectionOrder = selectedIds.indexOf(p.id) + 1;
+                  return (
+                  <li key={p.id} className="flex gap-4 py-4">
+                    {isSelecting && (
+                      <button
+                        type="button"
+                        aria-pressed={selectionOrder > 0}
+                        aria-label={selectionOrder > 0 ? `Tirar ${p.name} da seleção` : `Incluir ${p.name} na seleção`}
+                        disabled={!p.imageUrl}
+                        onClick={() => toggleSelection(p.id)}
+                        className="relative flex w-8 shrink-0 items-center justify-center self-stretch text-primary disabled:opacity-30"
+                      >
+                        {selectionOrder > 0 ? (
+                          <>
+                            <SquareCheck className="h-6 w-6" />
+                            <span className="absolute -right-1 top-1/2 -translate-y-6 rounded-full bg-primary px-1.5 font-body text-[0.6rem] tabular-nums text-on-primary">
+                              {selectionOrder}
+                            </span>
+                          </>
+                        ) : (
+                          <Square className="h-6 w-6 text-outline" />
+                        )}
+                      </button>
+                    )}
+                    <img src={optimizedImageUrl(p.imageUrl, 160)} loading="lazy" decoding="async" className="h-20 w-16 shrink-0 rounded-sm object-cover" alt={p.name} />
+
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-headline text-base">{p.name}</p>
+                      <p className="mt-0.5 font-label text-[0.55rem] uppercase tracking-[0.2em] text-outline">{categoryLabelOf(p.category)}</p>
+                      <PriceTag price={displayPriceOf(p).price} discountPercent={p.discountPercent} size="sm" className="mt-1.5" />
+                    </div>
+
+                    <div className="flex shrink-0 flex-col items-end justify-between gap-2">
+                      <div className="flex gap-1">
+                        <button type="button" aria-label={`Divulgar ${p.name} no Instagram`} onClick={() => setSharingProduct(p)} disabled={!p.imageUrl} className="interactive-icon h-10 w-10 rounded-full text-on-surface-variant active:bg-primary/10 active:text-primary disabled:opacity-30">
+                          <Share2 className="h-4 w-4" />
+                        </button>
+                        <button type="button" aria-label={`Editar ${p.name}`} onClick={() => startEdit(p)} className="interactive-icon h-10 w-10 rounded-full text-on-surface-variant active:bg-primary/10 active:text-primary">
+                          <Edit2 className="h-4 w-4" />
+                        </button>
+                        <button type="button" aria-label={`Excluir ${p.name}`} onClick={() => deleteProduct(p.id)} className="interactive-icon h-10 w-10 rounded-full text-on-surface-variant active:bg-error/10 active:text-error">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      {p.stock == null ? (
+                        <span className="pr-1 font-label text-[0.55rem] uppercase tracking-[0.2em] text-outline-variant">Livre</span>
+                      ) : (
+                        <div className="flex items-center gap-1 rounded-full bg-surface-container px-1 py-0.5">
+                          <button
+                            type="button"
+                            aria-label={`Diminuir estoque de ${p.name}`}
+                            disabled={p.stock === 0}
+                            onClick={() => void adjustStock(p, -1)}
+                            className="interactive-icon h-9 w-9 rounded-full text-on-surface-variant active:bg-error/10 active:text-error disabled:opacity-30"
+                          >
+                            <Minus className="h-4 w-4" />
+                          </button>
+                          <span className={`w-6 text-center font-body text-sm tabular-nums ${p.stock === 0 ? 'font-medium text-error' : ''}`}>
+                            {p.stock}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Aumentar estoque de ${p.name}`}
+                            onClick={() => void adjustStock(p, 1)}
+                            className="interactive-icon h-9 w-9 rounded-full text-on-surface-variant active:bg-primary/10 active:text-primary"
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                  );
+                })}
+              </ul>
             )}
-          </div>
+          </section>
+          </>
+        )}
 
-          {loadingOrders ? (
-            <p className="animate-pulse py-10 text-center font-label text-[0.65rem] uppercase tracking-[0.3em] text-on-surface-variant">
-              Carregando pedidos
-            </p>
-          ) : orders.length === 0 ? (
-            <div className="border-y hairline py-16 text-center">
-              <PackageSearch className="mx-auto mb-4 h-8 w-8 stroke-1 text-outline" />
-              <p className="font-headline italic text-lg text-on-surface-variant">Nenhum pedido registrado</p>
-              <p className="mt-3 font-label text-[0.6rem] uppercase tracking-[0.25em] text-outline">
-                Pedidos aparecem aqui quando finalizados pelo WhatsApp
-              </p>
+        {tab === 'nova' && (
+          <>
+          <section className="animate-fade-up mx-auto mb-10 max-w-xl">
+            <div className="mb-4 flex items-baseline gap-2">
+              <h2 className="font-headline italic text-xl">Várias fotos de uma vez</h2>
             </div>
-          ) : (
-            <ul className="divide-y divide-outline-variant/30">
-              {orders.map(order => (
-                <li key={order.code} className="py-4">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                    <p className="font-headline text-base">{order.customerName}</p>
-                    <span className="font-label text-[0.6rem] uppercase tracking-[0.2em] text-outline">{order.code}</span>
+            <div className="space-y-4 border hairline bg-surface-container-lowest p-5">
+              <p className="font-body text-sm font-light text-on-surface-variant">
+                Escolha várias fotos da galeria. Elas ficam guardadas fora da loja até você completar nome, preço e quantidade em "A completar".
+              </p>
+              <div>
+                <label className={LABEL_CLASS} htmlFor="bulk-category">Categoria das fotos</label>
+                <select
+                  id="bulk-category"
+                  value={bulkCategory}
+                  onChange={e => setBulkCategory(e.target.value)}
+                  disabled={bulkProgress !== null}
+                  className={INPUT_CLASS}
+                >
+                  {BULK_CATEGORIES.map(c => (
+                    <option key={c.id} value={c.id}>{c.label}</option>
+                  ))}
+                </select>
+              </div>
+              {bulkProgress ? (
+                <div className="space-y-2" aria-live="polite">
+                  <p className="font-label text-[0.6rem] uppercase tracking-[0.25em] text-on-surface-variant">
+                    Enviando {Math.min(bulkProgress.done + bulkProgress.failed + 1, bulkProgress.total)} de {bulkProgress.total}
+                  </p>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-surface-container">
+                    <div
+                      className="h-full bg-primary transition-[width] duration-300"
+                      style={{ width: `${((bulkProgress.done + bulkProgress.failed) / bulkProgress.total) * 100}%` }}
+                    />
                   </div>
-                  <p className="mt-1 font-label text-[0.55rem] uppercase tracking-[0.2em] text-outline-variant">
-                    {order.createdAt
-                      ? new Date(order.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
-                      : ''}
-                  </p>
-                  <ul className="mt-2 space-y-0.5">
-                    {order.items.map((item, index) => (
-                      <li key={index} className="font-body text-sm font-light text-on-surface-variant">
-                        {item.name} x{item.quantity} — {item.price}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="mt-2 font-body text-sm">
-                    <span className="text-on-surface-variant">Total: </span>
-                    <span className="font-medium">{order.total}</span>
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                  <p className="font-body text-xs text-on-surface-variant">Mantenha esta tela aberta até terminar.</p>
+                </div>
+              ) : (
+                <label className="interactive-surface flex h-14 w-full cursor-pointer items-center justify-center gap-2 bg-primary font-label text-xs uppercase tracking-[0.2em] text-on-primary active:bg-primary-dim">
+                  <Images className="h-5 w-5" />
+                  Escolher fotos
+                  <input type="file" className="hidden" accept="image/*" multiple onChange={e => void handleBulkUpload(e)} aria-label="Escolher várias fotos" />
+                </label>
+              )}
+            </div>
+          </section>
 
-        {/* Seção 03 — Conta do Instagram para publicar Stories */}
-        <section className="animate-fade-up mb-14" style={{ animationDelay: '140ms' }}>
-          <div className="mb-6 flex items-baseline gap-2">
-            <span className="font-body text-[0.6rem] tabular-nums text-primary">03</span>
-            <span aria-hidden="true" className="h-px w-6 self-center bg-outline-variant/60" />
-            <h2 className="font-headline italic text-xl">Instagram</h2>
-          </div>
-          <InstagramSection
-            status={instagramStatus}
-            statusError={instagramStatusError}
-            onStatusChange={next => { setInstagramStatus(next); setInstagramStatusError(''); }}
-          />
-        </section>
-
-        <div className="grid grid-cols-1 gap-12 lg:grid-cols-3">
           {/* Seção 04 — Formulário */}
-          <section ref={formSectionRef} className="animate-fade-up h-fit scroll-mt-24 lg:col-span-1" style={{ animationDelay: '160ms' }}>
+          <section className="animate-fade-up mx-auto max-w-xl" style={{ animationDelay: '160ms' }}>
             <div className="mb-6 flex items-baseline gap-2">
-              <span className="font-body text-[0.6rem] tabular-nums text-primary">04</span>
-              <span aria-hidden="true" className="h-px w-6 self-center bg-outline-variant/60" />
               <h2 className="font-headline italic text-xl">{isEditing ? 'Atualizar Jóia' : 'Nova Jóia'}</h2>
             </div>
 
@@ -843,123 +1048,129 @@ export const Admin: React.FC = () => {
             </form>
           </section>
 
-          {/* Seção 05 — Catálogo */}
-          <section className="animate-fade-up lg:col-span-2" style={{ animationDelay: '240ms' }}>
+          </>
+        )}
+
+        {tab === 'completar' && (
+          <section className="animate-fade-up mx-auto max-w-xl">
             <div className="mb-6 flex items-baseline justify-between border-b hairline pb-3">
-              <div className="flex items-baseline gap-2">
-                <span className="font-body text-[0.6rem] tabular-nums text-primary">05</span>
-                <span aria-hidden="true" className="h-px w-6 self-center bg-outline-variant/60" />
-                <h2 className="font-headline italic text-xl">Catálogo</h2>
-              </div>
-              <div className="flex items-baseline gap-4">
-                {!loading && products.length > 0 && (
-                  <span className="font-label text-[0.6rem] uppercase tracking-[0.25em] text-on-surface-variant">
-                    {products.length} {products.length === 1 ? 'peça' : 'peças'}
-                  </span>
-                )}
-                {products.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => (isSelecting ? stopSelecting() : setIsSelecting(true))}
-                    className="font-label text-[0.6rem] uppercase tracking-[0.2em] text-primary"
-                  >
-                    {isSelecting ? 'Cancelar' : 'Selecionar'}
-                  </button>
-                )}
-              </div>
+              <h2 className="font-headline italic text-xl">A completar</h2>
+              {draftProducts.length > 0 && (
+                <span className="font-label text-[0.6rem] uppercase tracking-[0.25em] text-on-surface-variant">
+                  {draftProducts.length} {draftProducts.length === 1 ? 'foto' : 'fotos'}
+                </span>
+              )}
             </div>
-
-            {loading ? (
-              <p className="animate-pulse py-10 text-center font-label text-[0.65rem] uppercase tracking-[0.3em] text-on-surface-variant">
-                Carregando catálogo
-              </p>
-            ) : products.length === 0 ? (
-              <div className="border-y hairline py-16 text-center">
-                <p className="font-headline italic text-lg text-on-surface-variant">Nenhuma peça no catálogo</p>
-                <p className="mt-3 font-label text-[0.6rem] uppercase tracking-[0.25em] text-outline">Cadastre a primeira jóia no formulário</p>
-              </div>
-            ) : (
-              <ul className="divide-y divide-outline-variant/30">
-                {products.map(p => {
-                  const selectionOrder = selectedIds.indexOf(p.id) + 1;
-                  return (
-                  <li key={p.id} className="flex gap-4 py-4">
-                    {isSelecting && (
-                      <button
-                        type="button"
-                        aria-pressed={selectionOrder > 0}
-                        aria-label={selectionOrder > 0 ? `Tirar ${p.name} da seleção` : `Incluir ${p.name} na seleção`}
-                        disabled={!p.imageUrl}
-                        onClick={() => toggleSelection(p.id)}
-                        className="relative flex w-8 shrink-0 items-center justify-center self-stretch text-primary disabled:opacity-30"
-                      >
-                        {selectionOrder > 0 ? (
-                          <>
-                            <SquareCheck className="h-6 w-6" />
-                            <span className="absolute -right-1 top-1/2 -translate-y-6 rounded-full bg-primary px-1.5 font-body text-[0.6rem] tabular-nums text-on-primary">
-                              {selectionOrder}
-                            </span>
-                          </>
-                        ) : (
-                          <Square className="h-6 w-6 text-outline" />
-                        )}
-                      </button>
-                    )}
-                    <img src={optimizedImageUrl(p.imageUrl, 160)} loading="lazy" decoding="async" className="h-20 w-16 shrink-0 rounded-sm object-cover" alt={p.name} />
-
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-headline text-base">{p.name}</p>
-                      <p className="mt-0.5 font-label text-[0.55rem] uppercase tracking-[0.2em] text-outline">{categoryLabelOf(p.category)}</p>
-                      <PriceTag price={displayPriceOf(p).price} discountPercent={p.discountPercent} size="sm" className="mt-1.5" />
-                    </div>
-
-                    <div className="flex shrink-0 flex-col items-end justify-between gap-2">
-                      <div className="flex gap-1">
-                        <button type="button" aria-label={`Divulgar ${p.name} no Instagram`} onClick={() => setSharingProduct(p)} disabled={!p.imageUrl} className="interactive-icon h-10 w-10 rounded-full text-on-surface-variant active:bg-primary/10 active:text-primary disabled:opacity-30">
-                          <Share2 className="h-4 w-4" />
-                        </button>
-                        <button type="button" aria-label={`Editar ${p.name}`} onClick={() => startEdit(p)} className="interactive-icon h-10 w-10 rounded-full text-on-surface-variant active:bg-primary/10 active:text-primary">
-                          <Edit2 className="h-4 w-4" />
-                        </button>
-                        <button type="button" aria-label={`Excluir ${p.name}`} onClick={() => deleteProduct(p.id)} className="interactive-icon h-10 w-10 rounded-full text-on-surface-variant active:bg-error/10 active:text-error">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-
-                      {p.stock == null ? (
-                        <span className="pr-1 font-label text-[0.55rem] uppercase tracking-[0.2em] text-outline-variant">Livre</span>
-                      ) : (
-                        <div className="flex items-center gap-1 rounded-full bg-surface-container px-1 py-0.5">
-                          <button
-                            type="button"
-                            aria-label={`Diminuir estoque de ${p.name}`}
-                            disabled={p.stock === 0}
-                            onClick={() => void adjustStock(p, -1)}
-                            className="interactive-icon h-9 w-9 rounded-full text-on-surface-variant active:bg-error/10 active:text-error disabled:opacity-30"
-                          >
-                            <Minus className="h-4 w-4" />
-                          </button>
-                          <span className={`w-6 text-center font-body text-sm tabular-nums ${p.stock === 0 ? 'font-medium text-error' : ''}`}>
-                            {p.stock}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Aumentar estoque de ${p.name}`}
-                            onClick={() => void adjustStock(p, 1)}
-                            className="interactive-icon h-9 w-9 rounded-full text-on-surface-variant active:bg-primary/10 active:text-primary"
-                          >
-                            <Plus className="h-4 w-4" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </li>
-                  );
-                })}
-              </ul>
-            )}
+            <DraftQueue drafts={draftProducts} onPublish={publishDraft} onDelete={id => void deleteProduct(id)} />
           </section>
-        </div>
+        )}
+
+        {tab === 'pedidos' && (
+          <>
+        {/* Seção 02 — Pedidos recebidos pelo WhatsApp */}
+        <section className="animate-fade-up mb-14" style={{ animationDelay: '120ms' }}>
+          <div className="mb-6 flex items-baseline justify-between border-b hairline pb-3">
+            <div className="flex items-baseline gap-2">
+              <h2 className="font-headline italic text-xl">Pedidos</h2>
+            </div>
+            {!loadingOrders && orders.length > 0 && (
+              <span className="font-label text-[0.6rem] uppercase tracking-[0.25em] text-on-surface-variant">
+                {orders.length} {orders.length === 1 ? 'pedido' : 'pedidos'}
+              </span>
+            )}
+          </div>
+
+          {loadingOrders ? (
+            <p className="animate-pulse py-10 text-center font-label text-[0.65rem] uppercase tracking-[0.3em] text-on-surface-variant">
+              Carregando pedidos
+            </p>
+          ) : orders.length === 0 ? (
+            <div className="border-y hairline py-16 text-center">
+              <PackageSearch className="mx-auto mb-4 h-8 w-8 stroke-1 text-outline" />
+              <p className="font-headline italic text-lg text-on-surface-variant">Nenhum pedido registrado</p>
+              <p className="mt-3 font-label text-[0.6rem] uppercase tracking-[0.25em] text-outline">
+                Pedidos aparecem aqui quando finalizados pelo WhatsApp
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-outline-variant/30">
+              {orders.map(order => (
+                <li key={order.code} className="py-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <p className="font-headline text-base">{order.customerName}</p>
+                    <span className="font-label text-[0.6rem] uppercase tracking-[0.2em] text-outline">{order.code}</span>
+                  </div>
+                  <p className="mt-1 font-label text-[0.55rem] uppercase tracking-[0.2em] text-outline-variant">
+                    {order.createdAt
+                      ? new Date(order.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+                      : ''}
+                  </p>
+                  <ul className="mt-2 space-y-0.5">
+                    {order.items.map((item, index) => (
+                      <li key={index} className="font-body text-sm font-light text-on-surface-variant">
+                        {item.name} x{item.quantity} — {item.price}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 font-body text-sm">
+                    <span className="text-on-surface-variant">Total: </span>
+                    <span className="font-medium">{order.total}</span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+          </>
+        )}
+
+        {tab === 'loja' && (
+          <>
+        {/* Seção 01 — Banner Hero */}
+        <section className="animate-fade-up mb-14" style={{ animationDelay: '80ms' }}>
+          <div className="mb-6 flex items-baseline gap-2">
+            <h2 className="font-headline italic text-xl">Banner da Página Inicial</h2>
+          </div>
+          <div className="flex flex-col gap-6 md:flex-row md:items-start">
+            <div className="relative aspect-[21/9] w-full overflow-hidden bg-surface-variant md:w-1/2">
+              {heroImageUrl && (
+                <img src={heroImageUrl} className="h-full w-full object-cover" alt="Banner atual da página inicial" />
+              )}
+              {uploadingHero && (
+                <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                  <span className="animate-pulse font-label text-[0.65rem] uppercase tracking-[0.3em] text-white">Atualizando</span>
+                </div>
+              )}
+              <div aria-hidden="true" className="pointer-events-none absolute inset-2 border border-white/25" />
+            </div>
+            <div className="flex-1 space-y-4">
+              <p className="font-body text-sm font-light text-on-surface-variant">
+                Esta imagem aparece no topo da loja. Prefira fotos horizontais, claras e com o centro limpo — o título fica sobre ela.
+              </p>
+              <label className="interactive-surface inline-flex w-full cursor-pointer items-center justify-center gap-2 bg-primary px-6 py-4 font-label text-xs uppercase tracking-[0.2em] text-on-primary active:bg-primary-dim sm:w-auto">
+                <UploadCloud className="h-4 w-4" />
+                {uploadingHero ? 'Enviando...' : 'Trocar Foto do Hero'}
+                <input type="file" className="hidden" accept="image/*" onChange={handleHeroUpload} disabled={uploadingHero} aria-label="Enviar foto do hero" />
+              </label>
+            </div>
+          </div>
+        </section>
+
+        {/* Seção 03 — Conta do Instagram para publicar Stories */}
+        <section className="animate-fade-up mb-14" style={{ animationDelay: '140ms' }}>
+          <div className="mb-6 flex items-baseline gap-2">
+            <h2 className="font-headline italic text-xl">Instagram</h2>
+          </div>
+          <InstagramSection
+            status={instagramStatus}
+            statusError={instagramStatusError}
+            onStatusChange={next => { setInstagramStatus(next); setInstagramStatusError(''); }}
+          />
+        </section>
+
+          </>
+        )}
       </main>
 
       <BottomNavBar />

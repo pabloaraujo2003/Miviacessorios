@@ -11,6 +11,8 @@ export interface Product {
   features: string[];
   /** null/undefined = estoque não controlado; número = quantidade disponível */
   stock?: number | null;
+  /** Rascunho do upload em lote: só aparece no admin, em "A completar" */
+  isDraft?: boolean;
   isBundle?: boolean;
   bundledProducts?: {
     id: string;
