@@ -7,14 +7,15 @@ import { activeSeasonalTheme, blackFridayEndLabel, isBlackFridayActive, maxDisco
 const SantaHat: React.FC = () => (
   <svg
     aria-hidden="true"
-    viewBox="0 0 64 48"
-    className="pointer-events-none absolute -left-[0.52em] -top-[0.5em] w-[1.15em] -scale-x-100 rotate-[14deg]"
+    viewBox="0 0 64 56"
+    className="pointer-events-none absolute -left-[0.36em] -top-[0.66em] w-[1.2em] -rotate-[16deg]"
   >
-    <path d="M8 38 C 14 18, 30 4, 48 8 C 56 10, 60 18, 58 26 C 52 20, 44 18, 40 22 C 36 28, 44 34, 50 38 Z" fill="#b3263a" />
-    <path d="M40 22 C 44 18, 52 20, 58 26 C 54 22, 47 21, 43 24 Z" fill="#7a1f2b" opacity="0.5" />
+    {/* Copa em pé com a ponta tombando para a esquerda, apoiada na primeira perna do M */}
+    <path d="M12 44 C 14 26, 28 7, 45 8 C 56 9, 59 22, 55 44 Z" fill="#b3263a" />
+    <path d="M44 9 C 31 5, 16 9, 9 24 C 17 19, 27 17, 37 20 Z" fill="#9e1f32" />
     {/* Pelúcia em creme com contorno: o branco puro sumia no fundo claro do header */}
-    <rect x="4" y="34" width="50" height="10" rx="5" fill="#f3ede2" stroke="#a89f8f" strokeWidth="3" />
-    <circle cx="58" cy="28" r="5.5" fill="#f3ede2" stroke="#a89f8f" strokeWidth="3" />
+    <rect x="8" y="41" width="50" height="11" rx="5.5" fill="#f3ede2" stroke="#a89f8f" strokeWidth="3" />
+    <circle cx="8" cy="26" r="6" fill="#f3ede2" stroke="#a89f8f" strokeWidth="3" />
   </svg>
 );
 
