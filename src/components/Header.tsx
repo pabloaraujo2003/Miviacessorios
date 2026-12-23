@@ -8,7 +8,7 @@ const SantaHat: React.FC = () => (
   <svg
     aria-hidden="true"
     viewBox="0 0 64 48"
-    className="pointer-events-none absolute -left-[0.3em] -top-[0.5em] w-[1.3em] -scale-x-100 rotate-[18deg]"
+    className="pointer-events-none absolute -left-[0.52em] -top-[0.5em] w-[1.15em] -scale-x-100 rotate-[14deg]"
   >
     <path d="M8 38 C 14 18, 30 4, 48 8 C 56 10, 60 18, 58 26 C 52 20, 44 18, 40 22 C 36 28, 44 34, 50 38 Z" fill="#b3263a" />
     <path d="M40 22 C 44 18, 52 20, 58 26 C 54 22, 47 21, 43 24 Z" fill="#7a1f2b" opacity="0.5" />
