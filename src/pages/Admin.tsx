@@ -9,11 +9,12 @@ import { Header } from '../components/Header';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { ShareArtSheet } from '../components/ShareArtSheet';
 import { InstagramSection } from '../components/InstagramSection';
+import { BatchStoryPublisher } from '../components/BatchStoryPublisher';
 import { fetchInstagramStatus } from '../lib/instagram';
 import type { InstagramStatus } from '../lib/instagram';
 import type { Product } from '../data/mockData';
 import { CATEGORIES } from '../data/mockData';
-import { Trash2, Edit2, UploadCloud, Plus, Minus, LogOut, PackageSearch, Share2 } from 'lucide-react';
+import { Trash2, Edit2, UploadCloud, Plus, Minus, LogOut, PackageSearch, Share2, Square, SquareCheck, Send } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/authContextValue';
 import { PriceTag } from '../components/PriceTag';
@@ -122,6 +123,30 @@ export const Admin: React.FC = () => {
   const closeShareSheet = useCallback(() => setSharingProduct(null), []);
   const [instagramStatus, setInstagramStatus] = useState<InstagramStatus | null>(null);
   const [instagramStatusError, setInstagramStatusError] = useState('');
+  // Seleção de várias peças para publicar Stories em sequência (na ordem dos toques)
+  const [isSelectingStories, setIsSelectingStories] = useState(false);
+  const [selectedStoryIds, setSelectedStoryIds] = useState<string[]>([]);
+  const [batchStoryProducts, setBatchStoryProducts] = useState<Product[] | null>(null);
+
+  const toggleStorySelection = (id: string): void => {
+    setSelectedStoryIds(prev => (prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]));
+  };
+
+  const stopSelectingStories = (): void => {
+    setIsSelectingStories(false);
+    setSelectedStoryIds([]);
+  };
+
+  const openBatchStories = (): void => {
+    const byId = new Map(products.map(p => [p.id, p]));
+    setBatchStoryProducts(selectedStoryIds.map(id => byId.get(id)).filter((p): p is Product => Boolean(p)));
+  };
+
+  const closeBatchStories = useCallback(() => {
+    setBatchStoryProducts(null);
+    setIsSelectingStories(false);
+    setSelectedStoryIds([]);
+  }, []);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -821,11 +846,22 @@ export const Admin: React.FC = () => {
                 <span aria-hidden="true" className="h-px w-6 self-center bg-outline-variant/60" />
                 <h2 className="font-headline italic text-xl">Catálogo</h2>
               </div>
-              {!loading && products.length > 0 && (
-                <span className="font-label text-[0.6rem] uppercase tracking-[0.25em] text-on-surface-variant">
-                  {products.length} {products.length === 1 ? 'peça' : 'peças'}
-                </span>
-              )}
+              <div className="flex items-baseline gap-4">
+                {!loading && products.length > 0 && (
+                  <span className="font-label text-[0.6rem] uppercase tracking-[0.25em] text-on-surface-variant">
+                    {products.length} {products.length === 1 ? 'peça' : 'peças'}
+                  </span>
+                )}
+                {instagramStatus?.connected && products.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => (isSelectingStories ? stopSelectingStories() : setIsSelectingStories(true))}
+                    className="font-label text-[0.6rem] uppercase tracking-[0.2em] text-primary"
+                  >
+                    {isSelectingStories ? 'Cancelar' : 'Selecionar Stories'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {loading ? (
@@ -839,8 +875,31 @@ export const Admin: React.FC = () => {
               </div>
             ) : (
               <ul className="divide-y divide-outline-variant/30">
-                {products.map(p => (
+                {products.map(p => {
+                  const storyOrder = selectedStoryIds.indexOf(p.id) + 1;
+                  return (
                   <li key={p.id} className="flex gap-4 py-4">
+                    {isSelectingStories && (
+                      <button
+                        type="button"
+                        aria-pressed={storyOrder > 0}
+                        aria-label={storyOrder > 0 ? `Tirar ${p.name} dos Stories` : `Incluir ${p.name} nos Stories`}
+                        disabled={!p.imageUrl}
+                        onClick={() => toggleStorySelection(p.id)}
+                        className="relative flex w-8 shrink-0 items-center justify-center self-stretch text-primary disabled:opacity-30"
+                      >
+                        {storyOrder > 0 ? (
+                          <>
+                            <SquareCheck className="h-6 w-6" />
+                            <span className="absolute -right-1 top-1/2 -translate-y-6 rounded-full bg-primary px-1.5 font-body text-[0.6rem] tabular-nums text-on-primary">
+                              {storyOrder}
+                            </span>
+                          </>
+                        ) : (
+                          <Square className="h-6 w-6 text-outline" />
+                        )}
+                      </button>
+                    )}
                     <img src={optimizedImageUrl(p.imageUrl, 160)} loading="lazy" decoding="async" className="h-20 w-16 shrink-0 rounded-sm object-cover" alt={p.name} />
 
                     <div className="min-w-0 flex-1">
@@ -890,7 +949,8 @@ export const Admin: React.FC = () => {
                       )}
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </section>
@@ -898,6 +958,28 @@ export const Admin: React.FC = () => {
       </main>
 
       <BottomNavBar />
+
+      {isSelectingStories && selectedStoryIds.length > 0 && !batchStoryProducts && (
+        <div
+          className="fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center gap-3 rounded-full bg-on-surface py-2 pl-5 pr-2 text-surface-bright shadow-2xl md:bottom-6"
+        >
+          <span className="flex-1 font-label text-[0.6rem] uppercase tracking-[0.2em]">
+            {selectedStoryIds.length} {selectedStoryIds.length === 1 ? 'peça' : 'peças'}
+          </span>
+          <button
+            type="button"
+            onClick={openBatchStories}
+            className="flex h-10 items-center gap-2 rounded-full bg-surface-bright px-4 font-label text-[0.6rem] uppercase tracking-[0.2em] text-on-surface"
+          >
+            <Send className="h-4 w-4" />
+            Publicar Stories
+          </button>
+        </div>
+      )}
+
+      {batchStoryProducts && (
+        <BatchStoryPublisher products={batchStoryProducts} categoryLabelOf={categoryLabelOf} onClose={closeBatchStories} />
+      )}
 
       {sharingProduct && (
         <ShareArtSheet
