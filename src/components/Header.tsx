@@ -3,6 +3,21 @@ import { Menu, ShoppingBag } from 'lucide-react';
 import { useAppContext } from '../context/appContextValue';
 import { activeSeasonalTheme, blackFridayEndLabel, isBlackFridayActive, maxDiscountOf } from '../lib/campaign';
 
+/** Gorro de Papai Noel sobre o "M" da marca (só no tema de Natal). Dimensionado em em, acompanha o tamanho do texto. */
+const SantaHat: React.FC = () => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 64 48"
+    className="pointer-events-none absolute -left-[0.3em] -top-[0.5em] w-[1.3em] -scale-x-100 rotate-[18deg]"
+  >
+    <path d="M8 38 C 14 18, 30 4, 48 8 C 56 10, 60 18, 58 26 C 52 20, 44 18, 40 22 C 36 28, 44 34, 50 38 Z" fill="#b3263a" />
+    <path d="M40 22 C 44 18, 52 20, 58 26 C 54 22, 47 21, 43 24 Z" fill="#7a1f2b" opacity="0.5" />
+    {/* Pelúcia em creme com contorno: o branco puro sumia no fundo claro do header */}
+    <rect x="4" y="34" width="50" height="10" rx="5" fill="#f3ede2" stroke="#a89f8f" strokeWidth="3" />
+    <circle cx="58" cy="28" r="5.5" fill="#f3ede2" stroke="#a89f8f" strokeWidth="3" />
+  </svg>
+);
+
 interface HeaderProps {
   className?: string;
 }
@@ -86,9 +101,15 @@ export const Header: React.FC<HeaderProps> = ({ className = '' }) => {
           </button>
           <h1
             onClick={scrollToTop}
-            className="min-w-0 flex-1 cursor-pointer select-none truncate text-center leading-none text-[#2b3437] dark:text-[#f8f9fa] active:opacity-70 transition-opacity"
+            className="min-w-0 flex-1 cursor-pointer select-none whitespace-nowrap text-center leading-none text-[#2b3437] dark:text-[#f8f9fa] active:opacity-70 transition-opacity"
           >
-            <span className="block font-headline text-base font-light tracking-[0.32em] sm:text-lg md:text-xl md:tracking-[0.4em]">MIVI</span>
+            <span className="block font-headline text-base font-light tracking-[0.32em] sm:text-lg md:text-xl md:tracking-[0.4em]">
+              <span className="relative inline-block">
+                {seasonalTheme?.id === 'natal' && <SantaHat />}
+                M
+              </span>
+              IVI
+            </span>
             <span className={`mt-1 block font-label text-[0.5rem] uppercase tracking-[0.45em] text-outline sm:text-[0.55rem] ${isCompact ? 'max-md:hidden' : ''}`}>Acessórios</span>
           </h1>
           <button 
