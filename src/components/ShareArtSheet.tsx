@@ -1,14 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { X, Share2, Download, Copy, Check } from 'lucide-react';
+import { X, Share2, Download, Copy, Check, Send } from 'lucide-react';
 import type { Product } from '../data/mockData';
 import { buildShareCaption, renderProductArt, shareArtFileName } from '../lib/shareArt';
 import type { ShareArtFormat } from '../lib/shareArt';
+import { publishInstagramStory } from '../lib/instagram';
 
 interface ShareArtSheetProps {
   product: Product;
   categoryLabel: string;
+  /** Conta do Instagram conectada no painel: libera a publicação direta do Story */
+  instagramConnected: boolean;
   onClose: () => void;
 }
+
+type PublishState = 'idle' | 'confirming' | 'publishing' | 'published';
 
 interface RenderedArt {
   key: string;
@@ -25,11 +30,12 @@ const FORMAT_OPTIONS: { id: ShareArtFormat; label: string }[] = [
 const canShareFile = (file: File): boolean =>
   typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
 
-export const ShareArtSheet: React.FC<ShareArtSheetProps> = ({ product, categoryLabel, onClose }) => {
+export const ShareArtSheet: React.FC<ShareArtSheetProps> = ({ product, categoryLabel, instagramConnected, onClose }) => {
   const [format, setFormat] = useState<ShareArtFormat>('story');
   const [art, setArt] = useState<RenderedArt | null>(null);
   const [captionCopied, setCaptionCopied] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [publishState, setPublishState] = useState<PublishState>('idle');
 
   const renderKey = `${product.id}:${format}`;
   const isRendering = art?.key !== renderKey;
@@ -107,7 +113,36 @@ export const ShareArtSheet: React.FC<ShareArtSheetProps> = ({ product, categoryL
     }
   };
 
+  // Primeiro toque pede confirmação; o segundo publica (o Story vai ao ar na hora).
+  const handlePublishStory = async (): Promise<void> => {
+    const file = art?.file;
+    if (!file) return;
+    if (publishState === 'idle') {
+      setPublishState('confirming');
+      return;
+    }
+    if (publishState !== 'confirming') return;
+
+    setActionError('');
+    setPublishState('publishing');
+    try {
+      await publishInstagramStory(file);
+      setPublishState('published');
+    } catch (error) {
+      console.error('[ShareArtSheet] falha ao publicar o Story', error);
+      setActionError(error instanceof Error ? error.message : 'Não foi possível publicar o Story');
+      setPublishState('idle');
+    }
+  };
+
   const shareSupported = art?.file ? canShareFile(art.file) : false;
+  const canPublishStory = instagramConnected && format === 'story';
+  const publishLabel = {
+    idle: 'Publicar Story agora',
+    confirming: 'Toque de novo para confirmar',
+    publishing: 'Publicando...',
+    published: 'Story publicado',
+  }[publishState];
 
   return (
     <>
@@ -136,7 +171,7 @@ export const ShareArtSheet: React.FC<ShareArtSheetProps> = ({ product, categoryL
                 key={option.id}
                 type="button"
                 aria-pressed={format === option.id}
-                onClick={() => setFormat(option.id)}
+                onClick={() => { setFormat(option.id); setPublishState('idle'); }}
                 className={`rounded-full py-2 font-label text-[0.6rem] uppercase tracking-[0.2em] transition-colors ${
                   format === option.id ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant'
                 }`}
@@ -179,6 +214,22 @@ export const ShareArtSheet: React.FC<ShareArtSheetProps> = ({ product, categoryL
 
           {actionError && <p className="mt-3 font-body text-sm text-error">{actionError}</p>}
         </div>
+
+        {canPublishStory && (
+          <div className="border-t hairline px-5 pt-3">
+            <button
+              type="button"
+              disabled={!art?.file || isRendering || publishState === 'publishing' || publishState === 'published'}
+              onClick={() => void handlePublishStory()}
+              className={`flex h-12 w-full items-center justify-center gap-2 rounded-full font-label text-[0.65rem] uppercase tracking-[0.2em] transition-colors disabled:opacity-60 ${
+                publishState === 'confirming' ? 'bg-error text-white' : 'bg-on-surface text-surface-bright'
+              }`}
+            >
+              {publishState === 'published' ? <Check className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+              {publishLabel}
+            </button>
+          </div>
+        )}
 
         <div className="flex gap-2 border-t hairline px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button

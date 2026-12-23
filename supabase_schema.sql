@@ -205,3 +205,60 @@ CREATE POLICY "Leitura de pedidos"
   ON public.orders FOR SELECT
   TO authenticated
   USING (public.is_admin() OR user_id = auth.uid());
+
+-- 7. Instagram: credenciais da API para publicar Stories pelo painel
+-- Uma linha só (id = 1). Sem policies: anon/authenticated não leem a tabela;
+-- o acesso é só pelas funções abaixo, que exigem admin. A Vercel Function
+-- (api/instagram.ts) chama essas funções com o JWT do admin logado.
+CREATE TABLE IF NOT EXISTS public.instagram_credentials (
+    id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    access_token TEXT NOT NULL,
+    ig_user_id TEXT NOT NULL,
+    username TEXT,
+    refreshed_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+ALTER TABLE public.instagram_credentials ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.instagram_credentials FROM anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_instagram_credentials()
+RETURNS TABLE (access_token TEXT, ig_user_id TEXT, username TEXT, refreshed_at TIMESTAMP WITH TIME ZONE)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION 'Apenas admin' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+    SELECT c.access_token, c.ig_user_id, c.username, c.refreshed_at
+    FROM public.instagram_credentials c
+    WHERE c.id = 1;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.save_instagram_credentials(p_access_token TEXT, p_ig_user_id TEXT, p_username TEXT)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION 'Apenas admin' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO public.instagram_credentials (id, access_token, ig_user_id, username, refreshed_at)
+  VALUES (1, p_access_token, p_ig_user_id, p_username, now())
+  ON CONFLICT (id) DO UPDATE
+    SET access_token = EXCLUDED.access_token,
+        ig_user_id = EXCLUDED.ig_user_id,
+        username = EXCLUDED.username,
+        refreshed_at = EXCLUDED.refreshed_at;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.get_instagram_credentials() FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.save_instagram_credentials(TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_instagram_credentials() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_instagram_credentials(TEXT, TEXT, TEXT) TO authenticated;

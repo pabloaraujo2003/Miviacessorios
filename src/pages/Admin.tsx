@@ -8,6 +8,9 @@ import { compressImage, optimizedImageUrl, dominantColorOf } from '../lib/images
 import { Header } from '../components/Header';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { ShareArtSheet } from '../components/ShareArtSheet';
+import { InstagramSection } from '../components/InstagramSection';
+import { fetchInstagramStatus } from '../lib/instagram';
+import type { InstagramStatus } from '../lib/instagram';
 import type { Product } from '../data/mockData';
 import { CATEGORIES } from '../data/mockData';
 import { Trash2, Edit2, UploadCloud, Plus, Minus, LogOut, PackageSearch, Share2 } from 'lucide-react';
@@ -117,6 +120,23 @@ export const Admin: React.FC = () => {
   const [status, setStatus] = useState<StatusMessage | null>(null);
   const [sharingProduct, setSharingProduct] = useState<Product | null>(null);
   const closeShareSheet = useCallback(() => setSharingProduct(null), []);
+  const [instagramStatus, setInstagramStatus] = useState<InstagramStatus | null>(null);
+  const [instagramStatusError, setInstagramStatusError] = useState('');
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    fetchInstagramStatus()
+      .then(next => {
+        if (!cancelled) setInstagramStatus(next);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setInstagramStatusError(error instanceof Error ? error.message : 'Não foi possível verificar o Instagram');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   const showStatus = useCallback((text: string, kind: StatusMessage['kind'] = 'success') => {
     if (!isMountedRef.current) return;
@@ -600,11 +620,25 @@ export const Admin: React.FC = () => {
           )}
         </section>
 
+        {/* Seção 03 — Conta do Instagram para publicar Stories */}
+        <section className="animate-fade-up mb-14" style={{ animationDelay: '140ms' }}>
+          <div className="mb-6 flex items-baseline gap-2">
+            <span className="font-body text-[0.6rem] tabular-nums text-primary">03</span>
+            <span aria-hidden="true" className="h-px w-6 self-center bg-outline-variant/60" />
+            <h2 className="font-headline italic text-xl">Instagram</h2>
+          </div>
+          <InstagramSection
+            status={instagramStatus}
+            statusError={instagramStatusError}
+            onStatusChange={next => { setInstagramStatus(next); setInstagramStatusError(''); }}
+          />
+        </section>
+
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-3">
-          {/* Seção 03 — Formulário */}
+          {/* Seção 04 — Formulário */}
           <section ref={formSectionRef} className="animate-fade-up h-fit scroll-mt-24 lg:col-span-1" style={{ animationDelay: '160ms' }}>
             <div className="mb-6 flex items-baseline gap-2">
-              <span className="font-body text-[0.6rem] tabular-nums text-primary">03</span>
+              <span className="font-body text-[0.6rem] tabular-nums text-primary">04</span>
               <span aria-hidden="true" className="h-px w-6 self-center bg-outline-variant/60" />
               <h2 className="font-headline italic text-xl">{isEditing ? 'Atualizar Jóia' : 'Nova Jóia'}</h2>
             </div>
@@ -779,11 +813,11 @@ export const Admin: React.FC = () => {
             </form>
           </section>
 
-          {/* Seção 04 — Catálogo */}
+          {/* Seção 05 — Catálogo */}
           <section className="animate-fade-up lg:col-span-2" style={{ animationDelay: '240ms' }}>
             <div className="mb-6 flex items-baseline justify-between border-b hairline pb-3">
               <div className="flex items-baseline gap-2">
-                <span className="font-body text-[0.6rem] tabular-nums text-primary">04</span>
+                <span className="font-body text-[0.6rem] tabular-nums text-primary">05</span>
                 <span aria-hidden="true" className="h-px w-6 self-center bg-outline-variant/60" />
                 <h2 className="font-headline italic text-xl">Catálogo</h2>
               </div>
@@ -866,7 +900,12 @@ export const Admin: React.FC = () => {
       <BottomNavBar />
 
       {sharingProduct && (
-        <ShareArtSheet product={sharingProduct} categoryLabel={categoryLabelOf(sharingProduct.category)} onClose={closeShareSheet} />
+        <ShareArtSheet
+          product={sharingProduct}
+          categoryLabel={categoryLabelOf(sharingProduct.category)}
+          instagramConnected={Boolean(instagramStatus?.connected)}
+          onClose={closeShareSheet}
+        />
       )}
     </div>
   );
