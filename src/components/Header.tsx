@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Menu, ShoppingBag } from 'lucide-react';
 import { useAppContext } from '../context/appContextValue';
-import { blackFridayEndLabel, isBlackFridayActive, maxDiscountOf } from '../lib/campaign';
+import { activeSeasonalTheme, blackFridayEndLabel, isBlackFridayActive, maxDiscountOf } from '../lib/campaign';
 
 interface HeaderProps {
   className?: string;
@@ -11,6 +11,9 @@ export const Header: React.FC<HeaderProps> = ({ className = '' }) => {
   const { cart, products, toggleCart, toggleMenu } = useAppContext();
   const showBlackFriday = isBlackFridayActive();
   const maxDiscount = showBlackFriday ? maxDiscountOf(products) : null;
+  // Faixa do tema sazonal (Natal, Réveillon) só quando não há Black Friday
+  const seasonalTheme = showBlackFriday ? null : activeSeasonalTheme();
+  const showStrip = showBlackFriday || seasonalTheme !== null;
   const headerRef = useRef<HTMLElement>(null);
   // Celular: ao rolar, o header encolhe numa cápsula flutuante (como a barra inferior)
   const [isCompact, setIsCompact] = useState(false);
@@ -60,6 +63,19 @@ export const Header: React.FC<HeaderProps> = ({ className = '' }) => {
             </span>
           </div>
         )}
+        {seasonalTheme && (
+          <div
+            className={`flex h-8 items-center justify-center overflow-hidden px-4 text-center font-label text-[0.6rem] uppercase tracking-[0.25em] transition-[height] duration-300 ${
+              seasonalTheme.id === 'natal' ? 'bg-[#7a1f2b] text-[#f8f1e7]' : 'bg-[#111111] text-[#d4b26a]'
+            } ${isCompact ? 'max-md:h-0' : ''}`}
+          >
+            <span className="truncate">
+              <span aria-hidden="true" className="mr-2">✦</span>
+              {seasonalTheme.strip}
+              <span aria-hidden="true" className="ml-2">✦</span>
+            </span>
+          </div>
+        )}
         <div className={`mx-auto flex w-full max-w-7xl items-center gap-3 px-4 py-4 transition-[padding] duration-300 sm:px-6 lg:px-8 ${isCompact ? 'max-md:px-1.5 max-md:py-0.5' : ''}`}>
           <button
             aria-label="Abrir menu"
@@ -90,7 +106,7 @@ export const Header: React.FC<HeaderProps> = ({ className = '' }) => {
         </div>
       </header>
       {/* O header é fixed: o espaçador empurra o conteúdo pela altura da faixa */}
-      {showBlackFriday && <div aria-hidden="true" className="h-8" />}
+      {showStrip && <div aria-hidden="true" className="h-8" />}
     </>
   );
 };

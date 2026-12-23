@@ -6,7 +6,7 @@ import { STORE_WHATSAPP_NUMBER, hasStoreWhatsappNumber } from '../lib/storeConta
 import { optimizedImageUrl } from '../lib/images';
 import { generateOrderCode, saveOrder } from '../lib/orders';
 import { formatPrice, getDiscountedValue, hasDiscount, parsePrice } from '../lib/pricing';
-import { isBlackFridayActive } from '../lib/campaign';
+import { activeSeasonalTheme, isBlackFridayActive } from '../lib/campaign';
 import { PriceTag } from './PriceTag';
 
 interface CartDrawerProps {
@@ -57,8 +57,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ className = '' }) => {
         : `• ${item.name} x${Math.max(1, item.quantity)} — ${item.price}`
     ));
     const isBlackFriday = isBlackFridayActive();
+    const seasonalTheme = isBlackFriday ? null : activeSeasonalTheme();
     const message = [
       ...(isBlackFriday ? ['🖤 *Pedido Black Friday*', ''] : []),
+      ...(seasonalTheme ? [seasonalTheme.whatsappHeader, ''] : []),
       `Oi! Sou ${trimmedName} e vim pelo site da Mivi. Quero fechar minha compra 💍`,
       '',
       `*Pedido ${orderCode}*`,

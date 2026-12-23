@@ -3,7 +3,8 @@ import type { Product } from '../data/mockData';
 import { useAppContext } from '../context/appContextValue';
 import { optimizedImageUrl, optimizedSrcSet } from '../lib/images';
 import { displayPriceOf, formatPrice, getDiscountedValue, hasDiscount } from '../lib/pricing';
-import { isBlackFridayActive, isOnSale } from '../lib/campaign';
+import { activeSeasonalTheme, isBlackFridayActive, isOnSale } from '../lib/campaign';
+import { SeasonalParticles } from './SeasonalParticles';
 
 const MAX_SLIDES = 5;
 const AUTOPLAY_MS = 5000;
@@ -23,6 +24,7 @@ interface HeroCarouselProps {
 export const HeroCarousel: React.FC<HeroCarouselProps> = ({ onShopClick, className = '' }) => {
   const { products, isLoadingProducts } = useAppContext();
   const isBlackFriday = isBlackFridayActive();
+  const seasonalTheme = activeSeasonalTheme();
   const trackRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
@@ -97,6 +99,7 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({ onShopClick, classNa
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
+      {seasonalTheme && <SeasonalParticles theme={seasonalTheme.id} />}
       <div
         ref={trackRef}
         onScroll={handleScroll}

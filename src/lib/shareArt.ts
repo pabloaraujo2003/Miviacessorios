@@ -1,6 +1,7 @@
 import type { Product } from '../data/mockData';
 import { optimizedImageUrl } from './images';
 import { displayPriceOf, formatPrice, getDiscountedValue, hasDiscount } from './pricing';
+import { activeSeasonalTheme } from './campaign';
 
 export type ShareArtFormat = 'story' | 'feed';
 
@@ -276,8 +277,18 @@ export const renderProductArt = async (product: Product, categoryLabel: string, 
   ctx.fillStyle = COLORS.text;
   ctx.fillText('MIVI', width / 2 + 9, headerTop);
 
+  // Selo do tema sazonal (ex.: "Edição de Natal") logo abaixo da marca
+  const seasonalTheme = activeSeasonalTheme();
+  const tagHeight = seasonalTheme ? (isStory ? 52 : 40) : 0;
+  if (seasonalTheme) {
+    ctx.font = `italic 400 ${isStory ? 30 : 26}px ${SERIF}`;
+    setSpacing(ctx, 1);
+    ctx.fillStyle = seasonalTheme.id === 'natal' ? '#7a1f2b' : '#a8843f';
+    ctx.fillText(`✦ ${seasonalTheme.artTag} ✦`, width / 2, headerTop + headerHeight + (isStory ? 8 : 2));
+  }
+
   const text = buildTextBlock(ctx, product, categoryLabel, format, width);
-  const photoTop = headerTop + headerHeight + gap;
+  const photoTop = headerTop + headerHeight + tagHeight + gap;
   const photoHeight = height - footerHeight - gap - text.height - gap - photoTop;
   const photoWidth = width - MARGIN * 2;
 

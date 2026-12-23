@@ -198,11 +198,60 @@
     animation: sheet-up 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
+  /* Temas sazonais (SeasonalParticles): neve no Natal, brilhos no Réveillon */
+  .snowflake {
+    position: absolute;
+    top: -12px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.95);
+    box-shadow: 0 0 4px rgba(43, 52, 55, 0.35);
+    animation-name: snow-fall;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+
+  @keyframes snow-fall {
+    from {
+      top: -12px;
+      transform: translateX(0);
+    }
+    to {
+      top: 100%;
+      transform: translateX(var(--drift, 0px));
+    }
+  }
+
+  .sparkle {
+    position: absolute;
+    background: linear-gradient(135deg, #f5e3b3, #c9a35b);
+    clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+    filter: drop-shadow(0 0 3px rgba(201, 163, 91, 0.8));
+    opacity: 0;
+    animation-name: sparkle-twinkle;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+
+  @keyframes sparkle-twinkle {
+    0%, 100% {
+      opacity: 0;
+      transform: scale(0.4) rotate(0deg);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1) rotate(45deg);
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .animate-fade-up,
     .animate-sheet-up,
     .animate-line-grow {
       animation: none;
+    }
+
+    .seasonal-particles {
+      display: none;
     }
   }
 }
