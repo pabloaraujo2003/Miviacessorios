@@ -3,19 +3,23 @@ import { Menu, ShoppingBag } from 'lucide-react';
 import { useAppContext } from '../context/appContextValue';
 import { activeSeasonalTheme, blackFridayEndLabel, isBlackFridayActive, maxDiscountOf } from '../lib/campaign';
 
-/** Gorro de Papai Noel sobre o "M" da marca (só no tema de Natal). Dimensionado em em, acompanha o tamanho do texto. */
+/**
+ * Gorro de Papai Noel "vestido" na primeira perna do M (só no tema de Natal).
+ * Medidas em em, tiradas do glifo do Noto Serif: a haste fica em x≈0,16em e o
+ * topo da letra em y≈0,355em do box do span. A faixa (centro em 20,38 no
+ * viewBox) cobre a ponta da haste e o gorro gira em torno dela.
+ */
 const SantaHat: React.FC = () => (
   <svg
     aria-hidden="true"
-    viewBox="0 0 64 56"
-    className="pointer-events-none absolute -left-[0.36em] -top-[0.66em] w-[1.2em] -rotate-[16deg]"
+    viewBox="0 0 40 44"
+    className="pointer-events-none absolute left-[-0.15em] top-[-0.2em] w-[0.62em] origin-[50%_86%] -rotate-[12deg]"
   >
-    {/* Copa em pé com a ponta tombando para a esquerda, apoiada na primeira perna do M */}
-    <path d="M12 44 C 14 26, 28 7, 45 8 C 56 9, 59 22, 55 44 Z" fill="#b3263a" />
-    <path d="M44 9 C 31 5, 16 9, 9 24 C 17 19, 27 17, 37 20 Z" fill="#9e1f32" />
+    <path d="M8 35 C 9 22, 16 10, 26 9 C 34 8, 36 20, 33 35 Z" fill="#b3263a" />
+    <path d="M26 9 C 17 6, 8 10, 4 20 C 10 17, 16 16, 22 18 Z" fill="#9e1f32" />
     {/* Pelúcia em creme com contorno: o branco puro sumia no fundo claro do header */}
-    <rect x="8" y="41" width="50" height="11" rx="5.5" fill="#f3ede2" stroke="#a89f8f" strokeWidth="3" />
-    <circle cx="8" cy="26" r="6" fill="#f3ede2" stroke="#a89f8f" strokeWidth="3" />
+    <rect x="6" y="34" width="28" height="8" rx="4" fill="#f3ede2" stroke="#a89f8f" strokeWidth="1.6" />
+    <circle cx="4.5" cy="21" r="3.6" fill="#f3ede2" stroke="#a89f8f" strokeWidth="1.6" />
   </svg>
 );
 
